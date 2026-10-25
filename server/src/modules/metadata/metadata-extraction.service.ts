@@ -107,8 +107,8 @@ export class MetadataExtractionService {
   }
 
   /**
-   * Reads only a file's embedded cover. KEPUB is an EPUB container, and audio art comes from
-   * ffmpeg. An EPUB's audio medium is its declared audiobook cover, not its book cover.
+   * Reads only a file's embedded cover. KEPUB is an EPUB container, and audio art is read from
+   * the file's embedded pictures. An EPUB's audio medium is its declared audiobook cover, not its book cover.
    */
   async extractEmbeddedCover(absolutePath: string, format: string, medium?: CoverMedium): Promise<Buffer | null> {
     const normalized = format.toLowerCase();
