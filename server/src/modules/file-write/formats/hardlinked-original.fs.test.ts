@@ -130,7 +130,7 @@ describe('a metadata write on a hardlinked library file', () => {
       fixture,
     ]);
 
-    const writer = new Mp3AudioFormatWriter(new AudioMetadataEmbedder({ ffmpegPath, ffprobePath, scanReader: 'ffprobe' }));
+    const writer = new Mp3AudioFormatWriter(new AudioMetadataEmbedder({ ffmpegPath, ffprobePath }));
     await expectSeedingCopyUntouched('mp3', await readFile(fixture), writer, ['title']);
   });
 

@@ -79,7 +79,7 @@ vi.mock('./extractors/audio.extractor', () => ({
 
 import sharp from 'sharp';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { readFile, stat } from 'fs/promises';
+import { readFile } from 'fs/promises';
 import { Logger } from '@nestjs/common';
 
 import { authors, bookAuthors, bookGenres, bookTags, genres, tags } from '../../db/schema';
@@ -243,7 +243,6 @@ describe('MetadataService', () => {
       }) as never,
       (overrides?.coverStore ?? defaultCoverStore) as never,
       audiobookChapters as never,
-      { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe', scanReader: 'builtin' },
       (overrides?.embedder ?? embedder) as never,
       metadataEvents as never,
       undefined,
@@ -2195,8 +2194,8 @@ describe('MetadataService', () => {
       await service.extractMergedAudioChapters(42, [partOne, partTwo], { filesChanged: true });
 
       expect(mockProbeAudioChapters).toHaveBeenCalledTimes(2);
-      expect(mockProbeAudioChapters).toHaveBeenNthCalledWith(1, partOne, 'builtin');
-      expect(mockProbeAudioChapters).toHaveBeenNthCalledWith(2, partTwo, 'builtin');
+      expect(mockProbeAudioChapters).toHaveBeenNthCalledWith(1, partOne);
+      expect(mockProbeAudioChapters).toHaveBeenNthCalledWith(2, partTwo);
       expect(audiobookChapters.applyFileChapters).toHaveBeenCalledWith(42, [
         { title: 'Chapter 1', startMs: 0 },
         { title: 'Chapter 2', startMs: 120_000 },
@@ -2444,47 +2443,11 @@ describe('MetadataService', () => {
         probes: new Map([[partOne, { chapters: [{ title: 'Chapter 1', startMs: 0 }], durationMs: 360_000 }]]),
       });
 
-      expect(mockProbeAudioChapters).toHaveBeenCalledExactlyOnceWith(partTwo, 'builtin');
+      expect(mockProbeAudioChapters).toHaveBeenCalledExactlyOnceWith(partTwo);
       expect(audiobookChapters.applyFileChapters).toHaveBeenCalledWith(42, [
         { title: 'Chapter 1', startMs: 0 },
         { title: 'Chapter 2', startMs: 360_000 },
       ]);
-    });
-
-    it('re-reads a file holding a chapter write with ffprobe, the reading that write was verified against', async () => {
-      const { db } = makeDb();
-      const service = makeService(db, undefined, { bookMetadataLockService: makeLockService() });
-      const written = [
-        { title: 'Chapter 1', startMs: 0 },
-        { title: 'Chapter 2', startMs: 61_000 },
-      ];
-      audiobookChapters.fileChapterHints.mockResolvedValue([
-        {
-          absolutePath: partOne,
-          durationSeconds: 360,
-          chapterWriteProvenance: { mtimeMs: 1_000, sizeBytes: 2_048, chapters: written, startsMs: [0, 61_250], continuation: false },
-        },
-      ]);
-      vi.mocked(stat).mockResolvedValue({ size: 2_048, mtime: new Date(1_000) } as never);
-      probeReturns({
-        [partOne]: { chapters: written, durationMs: 360_000 },
-        [partTwo]: { chapters: [{ title: 'Chapter 3', startMs: 0 }], durationMs: 240_000 },
-      });
-
-      await service.extractMergedAudioChapters(42, [partOne, partTwo], {
-        filesChanged: true,
-        probes: new Map([[partOne, { chapters: [{ title: 'Read in-process', startMs: 0 }], durationMs: 360_000 }]]),
-      });
-
-      expect(mockProbeAudioChapters).toHaveBeenCalledWith(partOne);
-      expect(mockProbeAudioChapters).toHaveBeenCalledWith(partTwo, 'builtin');
-      expect(audiobookChapters.applyFileChapters).toHaveBeenCalledWith(
-        42,
-        expect.arrayContaining([
-          expect.objectContaining({ title: 'Chapter 2', startMs: 61_250 }),
-          expect.objectContaining({ title: 'Chapter 3', startMs: 360_000 }),
-        ]),
-      );
     });
 
     it('keeps playback order when files are probed together and finish out of order', async () => {
@@ -2659,7 +2622,7 @@ describe('MetadataService', () => {
 
     await expect(service.measureAudioFile(99, '/tmp/part-01.mp3')).resolves.toEqual(probe);
 
-    expect(mockProbeAudioFile).toHaveBeenCalledExactlyOnceWith('/tmp/part-01.mp3', 'builtin');
+    expect(mockProbeAudioFile).toHaveBeenCalledExactlyOnceWith('/tmp/part-01.mp3');
     expect(updateSet).toHaveBeenCalledExactlyOnceWith({ durationSeconds: 3600 });
   });
 

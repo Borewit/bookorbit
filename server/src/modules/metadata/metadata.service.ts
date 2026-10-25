@@ -3,11 +3,9 @@ import { decideRegexFields, mergeRegexMetadata, type RegexDecisionOptions, silen
 import type { FiledSeriesVolume } from './regex/regex-metadata.service';
 import { stat } from 'fs/promises';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import type { ConfigType } from '@nestjs/config';
 import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
-import { audioToolsConfig } from '../../config/config';
 import { DB } from '../../db';
 import * as schema from '../../db/schema';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
@@ -108,7 +106,6 @@ export class MetadataService {
     private readonly bookMetadataLockService: BookMetadataLockService,
     private readonly coverStore: BookCoverStore,
     private readonly audiobookChapters: AudiobookChaptersService,
-    @Inject(audioToolsConfig.KEY) private readonly audioTools: ConfigType<typeof audioToolsConfig>,
     @Optional() private readonly embedder: BookEmbedderService,
     @Optional() private readonly metadataEvents?: MetadataEventsService,
     @Optional() private readonly seriesIdentity?: SeriesIdentityService,
@@ -607,7 +604,7 @@ export class MetadataService {
    * locked list, or one a provider, a migration or a person supplied, is never re-derived that way.
    *
    * `probes` carries files the caller has just read, so a scan that measured each file's length does
-   * not launch ffprobe a second time per file for the same answer.
+   * not read each file a second time for the same answer.
    */
   async extractMergedAudioChapters(
     bookId: number,
@@ -622,12 +619,10 @@ export class MetadataService {
 
     const hints = await this.audiobookChapters.fileChapterHints(bookId);
     const byPath = new Map(hints.map((file) => [file.absolutePath, file]));
-    const probes = await mapWithConcurrency(absolutePaths, AUDIO_DURATION_PROBE_CONCURRENCY, async (absolutePath) =>
-      // A chapter write was verified against ffprobe's reading of the file, and only the same
-      // reading can confirm the file still holds exactly those chapters.
-      byPath.get(absolutePath)?.chapterWriteProvenance
-        ? probeAudioChapters(absolutePath)
-        : (options.probes?.get(absolutePath) ?? probeAudioChapters(absolutePath, this.audioTools.scanReader)),
+    const probes = await mapWithConcurrency(
+      absolutePaths,
+      AUDIO_DURATION_PROBE_CONCURRENCY,
+      async (absolutePath) => options.probes?.get(absolutePath) ?? probeAudioChapters(absolutePath),
     );
     const sources: AudioChapterSource[] = [];
     for (const [index, absolutePath] of absolutePaths.entries()) {
@@ -745,7 +740,7 @@ export class MetadataService {
    * chapter merge in the same pass can reuse it. Null when the file could not be read.
    */
   async measureAudioFile(bookId: number, absolutePath: string): Promise<AudioFileProbe | null> {
-    const probe = await probeAudioFile(absolutePath, this.audioTools.scanReader);
+    const probe = await probeAudioFile(absolutePath);
     if (probe?.durationSeconds == null) return probe;
     await this.db
       .update(schema.bookFiles)

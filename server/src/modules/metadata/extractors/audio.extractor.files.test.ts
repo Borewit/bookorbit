@@ -1,18 +1,8 @@
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-// Most tests only need the in-process reader. Tag recovery tests supply the ffprobe output.
-vi.mock('child_process', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('child_process')>();
-  return {
-    ...actual,
-    execFile: vi.fn((...args: unknown[]) => (args.at(-1) as (error: Error) => void)(new Error('ffprobe is not available in this test'))),
-  };
-});
-
-import { execFile } from 'child_process';
 import { extractAudioMetadata, probeAudioFile } from './audio.extractor';
 
 const SAMPLE_RATE = 44_100;
@@ -79,15 +69,6 @@ function id3v1Tag(): Buffer {
   return tag;
 }
 
-function reportMp3Tags(tags: Record<string, string>) {
-  vi.mocked(execFile).mockImplementationOnce((...args: unknown[]) => {
-    const callback = args.at(-1) as (error: null, result: { stdout: string; stderr: string }) => void;
-    const stdout = JSON.stringify({ format: { format_name: 'mp3', duration: '1.0', tags } });
-    callback(null, { stdout, stderr: '' });
-    return {} as ReturnType<typeof execFile>;
-  });
-}
-
 describe('extractAudioMetadata with real ID3 tags', () => {
   let dir: string;
 
@@ -102,13 +83,6 @@ describe('extractAudioMetadata with real ID3 tags', () => {
   it('repairs damaged ID3v1 text in an extensionless MP3 upload', async () => {
     const path = join(dir, 'upload');
     await writeFile(path, Buffer.concat([constantBitrateFrames(40), id3v1Tag()]));
-    reportMp3Tags({
-      title: 'Track title',
-      album: 'Azt mes\ufffdld el, Pista!',
-      artist: '\ufffdrk\ufffdny Istv\ufffdn',
-      comment: 'Olvas\ufffdpr\ufffdba',
-      date: '1996',
-    });
 
     expect(await extractAudioMetadata(path)).toMatchObject({
       title: legacyAlbum,
@@ -125,13 +99,12 @@ describe('extractAudioMetadata with real ID3 tags', () => {
     const encodedAlbum = Buffer.concat([Buffer.from([1, 0xff, 0xfe]), Buffer.from(modernAlbum, 'utf16le')]);
     const modernTag = id3Tag([id3Frame('TALB', encodedAlbum)]);
     await writeFile(path, Buffer.concat([modernTag, constantBitrateFrames(40), id3v1Tag()]));
-    reportMp3Tags({ album: modernAlbum });
 
-    expect(await extractAudioMetadata(path)).toMatchObject({ title: modernAlbum, authors: [] });
+    expect(await extractAudioMetadata(path)).toMatchObject({ title: modernAlbum });
   });
 });
 
-describe('probeAudioFile with the built-in reader, on real file bytes', () => {
+describe('probeAudioFile on real file bytes', () => {
   let dir: string;
   const frameCount = 4_594;
   const exactMs = Math.round(((frameCount * SAMPLES_PER_FRAME) / SAMPLE_RATE) * 1000);
@@ -149,23 +122,23 @@ describe('probeAudioFile with the built-in reader, on real file bytes', () => {
     const path = join(dir, 'constant-bitrate.mp3');
     await writeFile(path, constantBitrateFrames(frameCount));
 
-    const probe = await probeAudioFile(path, 'builtin');
+    const probe = await probeAudioFile(path);
 
     expect(probe).not.toBeNull();
     expect(Math.abs(probe!.durationMs! - exactMs)).toBeLessThanOrEqual(2);
     expect(probe!.durationSeconds).toBe(120);
   });
 
-  it('reads ID3v2 chapters in seconds and names an untitled one after its element ID, as ffprobe does', async () => {
+  it('reads ID3v2 chapters in seconds and leaves an untitled one without a title', async () => {
     const path = join(dir, 'chaptered.mp3');
     const tag = id3Tag([chapterFrame('ch0', 0, 61_500, 'Opening'), chapterFrame('ch1', 61_500, 120_000)]);
     await writeFile(path, Buffer.concat([tag, constantBitrateFrames(frameCount)]));
 
-    const probe = await probeAudioFile(path, 'builtin');
+    const probe = await probeAudioFile(path);
 
     expect(probe?.chapters).toEqual([
       { title: 'Opening', startMs: 0 },
-      { title: 'ch1', startMs: 61_500 },
+      { title: '', startMs: 61_500 },
     ]);
     expect(Math.abs(probe!.durationMs! - exactMs)).toBeLessThanOrEqual(2);
   });
